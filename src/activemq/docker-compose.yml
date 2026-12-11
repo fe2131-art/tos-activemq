@@ -1,0 +1,229 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Apache ActiveMQ Classic
+    # message broker with its
+    # web console, packaged
+    # unmodified from the
+    # official
+    # apache/activemq-classic
+    # Docker Hub image,
+    # version-pinned to the
+    # 6.2.0 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not
+    # latest. ActiveMQ Classic
+    # is Apache-2.0 licensed
+    # (see
+    # upstream-LICENSE.txt)
+    # and the Apache ActiveMQ
+    # name belongs to its
+    # owner (see the .lang,
+    # disclosed in all 26
+    # languages). One
+    # container, one published
+    # port: only the web
+    # console (8161 inside the
+    # container) is published,
+    # at <NAS>:18500. The
+    # broker transport ports
+    # inside the container
+    # (OpenWire 61616, AMQP
+    # 5672, STOMP 61613, MQTT
+    # 1883, WebSocket 61614)
+    # and JMX (1099) are NOT
+    # published, so external
+    # messaging clients cannot
+    # connect directly;
+    # queues and topics are
+    # managed and messages are
+    # sent and browsed through
+    # the web console. No
+    # external database is
+    # used: the embedded
+    # KahaDB store lives in
+    # the TOS data folder.
+    image: apache/activemq-classic:6.2.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at
+    # /opt/apache-activemq/data,
+    # the broker data
+    # directory (KahaDB store
+    # under data/kahadb), and
+    # also holds
+    # admin-credentials.txt
+    # (the generated admin
+    # credentials, see below).
+    # An empty data folder is
+    # safe: first start
+    # initializes everything.
+    # BACK UP the data folder
+    # and keep it private:
+    # anyone who can read it
+    # can read all stored
+    # messages and the admin
+    # credentials. Deleting
+    # the app data folder
+    # deletes all data.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/opt/apache-activemq/data
+    # Web console only (8161
+    # inside the container) at
+    # <NAS>:18500. The broker
+    # transport ports and JMX
+    # are not published (see
+    # above). The console
+    # requires the generated
+    # admin login (see below);
+    # traffic is plain
+    # unencrypted HTTP, so use
+    # it only on a trusted LAN
+    # and never expose it to
+    # the internet (see the
+    # .lang, disclosed in all
+    # 26 languages). This is
+    # the only published port.
+    ports:
+      - "18500:8161"
+    # Timezone and a loopback
+    # proxy bypass only. No
+    # credential is set here:
+    # the wrapper below
+    # generates the admin
+    # password on first start
+    # and exports it to the
+    # official entrypoint
+    # (ACTIVEMQ_WEB_USER /
+    # ACTIVEMQ_WEB_PASSWORD
+    # and
+    # ACTIVEMQ_CONNECTION_USER
+    # /
+    # ACTIVEMQ_CONNECTION_PASSWORD),
+    # so the image's built-in
+    # default credentials are
+    # never used.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    # user: "0:0" is
+    # DELIBERATE. The upstream
+    # 6.2.0 image has no USER
+    # and no unprivileged
+    # user: every file under
+    # /opt/apache-activemq is
+    # root-owned, and the
+    # official entrypoint must
+    # rewrite conf/
+    # (users.properties,
+    # credentials.properties,
+    # activemq.xml) on start
+    # to replace the built-in
+    # default credentials and
+    # enable broker
+    # authentication. Running
+    # as a non-root user would
+    # make those rewrites fail
+    # silently and leave the
+    # well-known default
+    # password in place, so
+    # the broker runs as root
+    # exactly as upstream
+    # ships it. No privileged
+    # mode, host networking or
+    # device access is needed
+    # (8161 is above the
+    # privileged port range).
+    user: "0:0"
+    # No credential is
+    # packaged. The image
+    # ships well-known default
+    # credentials (web console
+    # admin, broker system
+    # user); this wrapper
+    # replaces them before the
+    # broker starts: on first
+    # start it generates a
+    # random admin password
+    # into
+    # admin-credentials.txt in
+    # the TOS data folder
+    # (mode 600, username
+    # admin), and on every
+    # start it writes that
+    # password into
+    # conf/users.properties
+    # (web console) and
+    # conf/credentials.properties
+    # (broker connection) and
+    # exports it to the
+    # official entrypoint,
+    # which enables the
+    # simpleAuthenticationPlugin
+    # (anonymous broker access
+    # is disabled by that
+    # plugin's default). The
+    # password is not printed
+    # to the container log.
+    # Keep
+    # admin-credentials.txt
+    # safe: anyone who can
+    # read it has full admin
+    # access. Deleting it
+    # generates a new random
+    # password on the next
+    # start, which the wrapper
+    # then applies.
+    # Third-party API
+    # disclosure: this package
+    # makes no third-party API
+    # calls and sends no
+    # analytics or telemetry;
+    # no network connector to
+    # another broker is
+    # configured. This is
+    # disclosed in the .lang
+    # in all 26 languages.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        DATA=/opt/apache-activemq/data
+        CONF=/opt/apache-activemq/conf
+        mkdir -p "$DATA"
+        PW=$(sed -n 's/^password=//p' "$DATA/admin-credentials.txt" 2>/dev/null | head -n 1)
+        case "$PW" in
+          *[!0-9a-f]*|'') PW="" ;;
+        esac
+        if [ "${#PW}" -ne 48 ]; then
+          PW=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          umask 077
+          printf 'username=admin\npassword=%s\n' "$PW" > "$DATA/admin-credentials.txt"
+          chmod 600 "$DATA/admin-credentials.txt"
+        fi
+        sed -i "s/^admin=.*/admin=$PW/" "$CONF/users.properties"
+        sed -i "s/^activemq.username=.*/activemq.username=admin/" "$CONF/credentials.properties"
+        sed -i "s/^activemq.password=.*/activemq.password=$PW/" "$CONF/credentials.properties"
+        export ACTIVEMQ_WEB_USER=admin ACTIVEMQ_WEB_PASSWORD="$PW"
+        export ACTIVEMQ_CONNECTION_USER=admin ACTIVEMQ_CONNECTION_PASSWORD="$PW"
+        unset PW
+        exec /usr/local/bin/entrypoint.sh activemq console
+    # Healthcheck: TCP probe
+    # of the web console port
+    # using bash (the image
+    # ships bash). A listening
+    # console port means the
+    # broker and Jetty are up.
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8161"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18500
+    protocol: http
