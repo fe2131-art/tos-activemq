@@ -162,9 +162,12 @@ services:
     # and the official
     # entrypoint must rewrite
     # conf/ on start. The
-    # copy's data/ subfolder is
-    # removed after copying:
-    # the KahaDB store stays in
+    # mounted data folder itself
+    # is not copied (it is inside
+    # the install tree, so the
+    # copy takes every other
+    # top-level entry): the
+    # KahaDB store stays in
     # the mounted data folder
     # itself, so an upgrade
     # re-copy cannot touch
@@ -229,8 +232,13 @@ services:
         fi
         if [ ! -f "$$DATA/.amq-copy-6.2.0" ]; then
           rm -rf "$$DATA/activemq-home.tmp" "$$DATA/activemq-home"
-          cp -r /opt/apache-activemq "$$DATA/activemq-home.tmp"
-          rm -rf "$$DATA/activemq-home.tmp/data"
+          mkdir -p "$$DATA/activemq-home.tmp"
+          for e in /opt/apache-activemq/*; do
+            case "$$e" in
+              */data) ;;
+              *) cp -r "$$e" "$$DATA/activemq-home.tmp/" ;;
+            esac
+          done
           mv "$$DATA/activemq-home.tmp" "$$DATA/activemq-home"
           touch "$$DATA/.amq-copy-6.2.0"
         fi
