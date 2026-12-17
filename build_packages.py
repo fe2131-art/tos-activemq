@@ -3,17 +3,18 @@
 import gzip, hashlib, io, json, re, tarfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent
-KEY = 'activemq'; APP_ID = 'activemq-fe2131art'; VERSION = '6.2.0'
+KEY = 'activemq'; APP_ID = 'activemq-fe2131art'; VERSION = '6.2.0-1'
 HOST_PORT = 18500; PUBLISHER = 'fe2131-art'
 HELP_URL = 'https://github.com/apache/activemq'; OFFICIAL_URL = 'https://activemq.apache.org/components/classic/'
+CATEGORY = 'Utilities'
 PLATFORMS = ("x86_64", "aarch64")
-DISCLOSURE = " Privacy policy: this package stores all application data only in its TOS data folder on this NAS. The packager collects no personal data, and no data is shared with third parties except as stated in the third-party API disclosure below. Data is retained until the user deletes it in the application or uninstalls with data deletion; users can access, correct and delete their data through the application and the NAS file manager, which is also the deletion channel. Security measures: keep the NAS and this application updated and use it on a trusted network as described above. Licence: packaged unmodified from the official upstream Docker image under the Apache-2.0 licence; the full licence text is in the public source repository (upstream-LICENSE.txt) and all trademarks belong to their owners. Third-party API disclosure: this package makes no third-party API calls and sends no analytics or telemetry, and no network connector to another broker is configured. Only the web console port is published; the broker transport ports (OpenWire 61616, AMQP 5672, STOMP 61613, MQTT 1883, WebSocket 61614) and JMX 1099 are not published. The image's default credentials are replaced by a random admin password generated into admin-credentials.txt in the app data folder; anonymous broker access is disabled. Plain HTTP, trusted LAN only, never expose it to the internet. Root-start exemption: the upstream 6.2.0 image has no USER and no unprivileged user, and its entrypoint must start as root to rewrite its configuration (users.properties, credentials.properties, activemq.xml) to replace the built-in default credentials and enable broker authentication; the broker therefore runs as root (user 0:0) exactly as upstream ships it."
+DISCLOSURE = " Privacy policy: this package stores all application data only in its TOS data folder on this NAS. The packager collects no personal data. Retention period: data is retained only until the user deletes it in the application or uninstalls with data deletion; nothing is retained by the packager. User rights: users can access, correct and delete all of their data at any time through the application and the NAS file manager. Deletion channel: delete the data in the application, remove the app data folder in the NAS file manager, or uninstall with data deletion. Third-party sharing: no data is shared with third parties except as stated in the third-party API disclosure below, and the data actually sent at runtime is limited to what that disclosure states. Security measures: keep the NAS and this application updated, protect the NAS account with a strong password, and use the application on a trusted network as described above. Privacy policy URL: https://github.com/fe2131-art/tos-activemq#privacy-policy Licence: packaged unmodified from the official upstream Docker image under the Apache-2.0 licence; the full licence text and attribution are in the public source repository https://github.com/fe2131-art/tos-activemq (upstream-LICENSE.txt) and all trademarks belong to their owners. Third-party API disclosure: this package makes no third-party API calls and sends no analytics or telemetry, and no network connector to another broker is configured. Only the web console port is published; the broker transport ports (OpenWire 61616, AMQP 5672, STOMP 61613, MQTT 1883, WebSocket 61614) and JMX 1099 are not published. The image's default credentials are replaced by a random admin password generated into admin-credentials.txt in the app data folder; anonymous broker access is disabled. Plain HTTP, trusted LAN only, never expose it to the internet."
 def config_ini(platform):
     cfg = {"id": APP_ID, "icon": f"/images/icons/{APP_ID}.svg",
         "publisher": PUBLISHER, "path": "http://${ip}:%d" % HOST_PORT,
         "exec": True, "open_path": True, "resize": True, "maxmin": True,
         "width": 0, "height": 0, "help": HELP_URL, "version": VERSION,
-        "beta": False, "low_version": "TOS7.0", "category": ['Utilities'],
+        "beta": False, "low_version": "TOS7.0", "category": [CATEGORY],
         "depend": ["DockerEngine"], "relation": ["docker", "DockerEngine"],
         "platform": platform, "official": OFFICIAL_URL,
         "application_type": "docker", "system_id": "", "package": "",
@@ -50,17 +51,19 @@ def write_tar(tar_path, files):
             with tarfile.open(fileobj=gz, mode="w") as tar:
                 for name in sorted(files):
                     data = files[name]
-                    if isinstance(data, str): data = data.encode("utf-8")
-                    info = tarfile.TarInfo(name); info.size = len(data)
-                    info.mtime = 0; info.uid = info.gid = 0
+                    if isinstance(data, str):
+                        data = data.encode("utf-8")
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data); info.mtime = 0
+                    info.uid = info.gid = 0
                     info.uname = info.gname = ""; info.mode = 0o644
                     tar.addfile(info, io.BytesIO(data))
 def main():
     for platform in PLATFORMS:
         out = ROOT / "dist" / platform
         out.mkdir(parents=True, exist_ok=True)
-        tar_path = out / f"{APP_ID}.tar.gz"
+        tar_path = out / f"{KEY}_{platform}.tar.gz"
         write_tar(tar_path, render_files(platform))
-        print(platform, hashlib.sha256(tar_path.read_bytes()).hexdigest())
+        print(tar_path, hashlib.sha256(tar_path.read_bytes()).hexdigest())
 if __name__ == "__main__":
     main()
