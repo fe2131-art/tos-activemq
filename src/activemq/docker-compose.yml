@@ -108,35 +108,39 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    # user: "0:0" is
-    # DELIBERATE. The upstream
+    # Runs as non-root user
+    # 1000:1000. The upstream
     # 6.2.0 image has no USER
-    # and no unprivileged
-    # user: every file under
-    # /opt/apache-activemq is
-    # root-owned, and the
-    # official entrypoint must
-    # rewrite conf/
-    # (users.properties,
+    # and no unprivileged user,
+    # and its official
+    # entrypoint must rewrite
+    # conf/ (users.properties,
     # credentials.properties,
     # activemq.xml) on start
     # to replace the built-in
     # default credentials and
     # enable broker
-    # authentication. Running
-    # as a non-root user would
-    # make those rewrites fail
-    # silently and leave the
-    # well-known default
-    # password in place, so
-    # the broker runs as root
-    # exactly as upstream
-    # ships it. No privileged
+    # authentication, which
+    # would fail silently as a
+    # non-root user against
+    # the root-owned install
+    # tree. The wrapper below
+    # therefore copies the
+    # whole install tree into
+    # the TOS data folder on
+    # first start
+    # (activemq-home under the
+    # mounted data folder) and
+    # runs the broker from
+    # that writable copy; the
+    # KahaDB store stays in
+    # the mounted data folder
+    # itself. No privileged
     # mode, host networking or
     # device access is needed
     # (8161 is above the
     # privileged port range).
-    user: "0:0"
+    user: "1000:1000"
     # No credential is
     # packaged. The image
     # ships well-known default
@@ -144,10 +148,30 @@ services:
     # admin, broker system
     # user); this wrapper
     # replaces them before the
-    # broker starts: on first
-    # start it generates a
-    # random admin password
-    # into
+    # broker starts. On first
+    # start it copies the whole
+    # broker install tree into
+    # the TOS data folder
+    # (activemq-home, marker
+    # .amq-copy-6.2.0; the copy
+    # is skipped on later
+    # starts) and runs the
+    # broker from that writable
+    # copy, because the image's
+    # own tree is root-owned
+    # and the official
+    # entrypoint must rewrite
+    # conf/ on start. The
+    # copy's data/ subfolder is
+    # removed after copying:
+    # the KahaDB store stays in
+    # the mounted data folder
+    # itself, so an upgrade
+    # re-copy cannot touch
+    # stored messages. The
+    # wrapper also generates a
+    # random admin password on
+    # first start into
     # admin-credentials.txt in
     # the TOS data folder
     # (mode 600, username
@@ -191,23 +215,35 @@ services:
       - -c
       - |
         DATA=/opt/apache-activemq/data
-        CONF=/opt/apache-activemq/conf
-        mkdir -p "$DATA"
-        PW=$(sed -n 's/^password=//p' "$DATA/admin-credentials.txt" 2>/dev/null | head -n 1)
-        case "$PW" in
+        CONF=$$DATA/activemq-home/conf
+        mkdir -p "$$DATA"
+        PW=$$(sed -n 's/^password=//p' "$$DATA/admin-credentials.txt" 2>/dev/null | head -n 1)
+        case "$$PW" in
           *[!0-9a-f]*|'') PW="" ;;
         esac
-        if [ "${#PW}" -ne 48 ]; then
-          PW=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+        if [ "$${#PW}" -ne 48 ]; then
+          PW=$$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
           umask 077
-          printf 'username=admin\npassword=%s\n' "$PW" > "$DATA/admin-credentials.txt"
-          chmod 600 "$DATA/admin-credentials.txt"
+          printf 'username=admin\npassword=%s\n' "$$PW" > "$$DATA/admin-credentials.txt"
+          chmod 600 "$$DATA/admin-credentials.txt"
         fi
-        sed -i "s/^admin=.*/admin=$PW/" "$CONF/users.properties"
-        sed -i "s/^activemq.username=.*/activemq.username=admin/" "$CONF/credentials.properties"
-        sed -i "s/^activemq.password=.*/activemq.password=$PW/" "$CONF/credentials.properties"
-        export ACTIVEMQ_WEB_USER=admin ACTIVEMQ_WEB_PASSWORD="$PW"
-        export ACTIVEMQ_CONNECTION_USER=admin ACTIVEMQ_CONNECTION_PASSWORD="$PW"
+        if [ ! -f "$$DATA/.amq-copy-6.2.0" ]; then
+          rm -rf "$$DATA/activemq-home.tmp" "$$DATA/activemq-home"
+          cp -r /opt/apache-activemq "$$DATA/activemq-home.tmp"
+          rm -rf "$$DATA/activemq-home.tmp/data"
+          mv "$$DATA/activemq-home.tmp" "$$DATA/activemq-home"
+          touch "$$DATA/.amq-copy-6.2.0"
+        fi
+        sed -i "s/^admin=.*/admin=$$PW/" "$$CONF/users.properties"
+        sed -i "s/^activemq.username=.*/activemq.username=admin/" "$$CONF/credentials.properties"
+        sed -i "s/^activemq.password=.*/activemq.password=$$PW/" "$$CONF/credentials.properties"
+        export ACTIVEMQ_HOME=$$DATA/activemq-home
+        export ACTIVEMQ_CONF=$$DATA/activemq-home/conf
+        export ACTIVEMQ_DATA=/opt/apache-activemq/data
+        export ACTIVEMQ_OPTS="-Xms64M -Xmx1G -Djava.util.logging.config.file=logging.properties -Djava.security.auth.login.config=$$DATA/activemq-home/conf/login.config -Djetty.host=0.0.0.0"
+        export ACTIVEMQ_WEB_USER=admin ACTIVEMQ_WEB_PASSWORD="$$PW"
+        export ACTIVEMQ_CONNECTION_USER=admin ACTIVEMQ_CONNECTION_PASSWORD="$$PW"
+        export PATH=$$DATA/activemq-home/bin:$$PATH
         unset PW
         exec /usr/local/bin/entrypoint.sh activemq console
     # Healthcheck: TCP probe
@@ -221,7 +257,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
+      start_period: 180s
 
 x-app-meta:
   web:
