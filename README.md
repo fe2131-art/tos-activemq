@@ -1,6 +1,6 @@
 # activemq for TOS 7 (TerraMaster App Center package)
 
-A TOS 7 Docker application package for activemq 6.2.0-1,
+A TOS 7 Docker application package for activemq 6.2.0-2,
 packaged unmodified from the official upstream Docker image.
 Official site: https://activemq.apache.org/components/classic/
 Help / documentation: https://github.com/apache/activemq
