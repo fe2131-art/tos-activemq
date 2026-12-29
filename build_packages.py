@@ -3,7 +3,7 @@
 import gzip, hashlib, io, json, re, tarfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent
-KEY = 'activemq'; APP_ID = 'activemq-fe2131art'; VERSION = '6.2.0-1'
+KEY = 'activemq'; APP_ID = 'activemq-fe2131art'; VERSION = '6.2.0-2'
 HOST_PORT = 18500; PUBLISHER = 'fe2131-art'
 HELP_URL = 'https://github.com/apache/activemq'; OFFICIAL_URL = 'https://activemq.apache.org/components/classic/'
 CATEGORY = 'Utilities'
